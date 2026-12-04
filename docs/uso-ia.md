@@ -4,11 +4,12 @@ Este documento registra a utilização de ferramentas de Inteligência Artificia
 
 ---
 
-## 1. Ferramenta Utilizada
+## 1. Ferramentas utilizadas
 
 - **Ferramenta/Ambiente:** Google Antigravity IDE
 - **Modelo de Linguagem:** Gemini 3.8 Flash (Medium) — Google DeepMind
 - **Papel no Projeto:** Assistente de pair programming para auxílio em raciocínio arquitetural, implementação atômica de rotinas MIPS com base no simulador em C e resolução semântica de conflitos de versão no Git.
+- **Codex (OpenAI).** Usado na revisão final para identificar requisitos pendentes, implementar a recuperação de entradas inválidas, verificar o código no MARS e atualizar a documentação.
 
 ---
 
@@ -47,7 +48,15 @@ Este documento registra a utilização de ferramentas de Inteligência Artificia
 
 ---
 
-## 3. Síntese do Nível de Intervenção Humana e Aprendizado
+### Caso de uso 3 — Validação de entradas na revisão final
+
+Durante a revisão de código conduzida por Luís, o erro foi reproduzido no MARS 4.5 com `nove` no menu de modo. Na versão anterior, `syscall 5` encerrava a execução com `invalid integer input` antes que o menu pudesse validar o valor.
+
+A sugestão incorporada foi ler uma linha com `syscall 8` e convertê-la em `ler_inteiro`. A rotina verifica os dígitos e o limite do inteiro de 32 bits, devolve o número em `$v0` e sinaliza sucesso em `$v1`. Os menus usam esse sinal e validam suas próprias faixas. A repetição ocorre no laço de cada menu, e `obter_acao_valida` compartilha o mesmo fluxo entre os jogadores humanos.
+
+Após a mudança, o Caso 1 de [Testes](testes.md) continuou após quatro entradas inválidas no modo. O MARS exibiu a mensagem de erro, aceitou `1` na quinta tentativa e encerrou por desistência quando recebeu `0` no menu de ações. A verificação automatizada com o Codex também comparou as saídas das versões anterior e revisada em seis sequências já válidas para o simulador, incluindo bloqueio, Sobrecarga, empate e CPU com semente fixa. As saídas coincidiram.
+
+## 3. Síntese da intervenção humana na etapa inicial
 
 | Atividade | Nível de Atuação Humana | Papel da IA |
 | :--- | :--- | :--- |
