@@ -1,86 +1,61 @@
-# Ficha Técnica: Duelo de Robôs (MIPS Assembly)
+# Ficha técnica do AOCalipse
 
-## 1. Objetivo do Produto
-O **Duelo de Robôs** é um jogo tático de combate em turnos simultâneos para dois jogadores, implementado na arquitetura MIPS e executável no simulador MARS. O objetivo do jogo é derrotar o robô oponente zerando seus pontos de energia através de gerenciamento estratégico de recursos, leitura de movimentos do adversário e manipulação da mecânica de **Sobrecarga**.
+## Objetivo e fluxo
 
----
+AOCalipse é um duelo por turnos em Assembly MIPS no MARS 4.5. Os participantes escolhem um chassi e começam com 40 pontos de energia, que representam bateria e vida. Há um modo local para dois jogadores e outro contra uma CPU que sorteia o chassi e as ações.
 
-## 2. Organização da Lógica
-A arquitetura do software divide-se em três etapas bem definidas:
-1. **Fase de Inicialização e Escolha de Chassis:**
-   - Exibição de menu com atributos balanceados.
-   - Leitura protegida e cópia dos dados para a memória de trabalho de cada jogador.
-   - Atribuição da energia inicial (40 pontos para ambos).
-2. **Loop Principal de Combate:**
-   - Exibição do status das baterias e alerta visual de sobrecarga.
-   - Leitura da ação secreta do Jogador 1 com rolagem de terminal para preservação do sigilo.
-   - Leitura da ação secreta do Jogador 2 com rolagem de terminal.
-   - Execução atômica da resolução de turno pelo procedimento `resolver_turno`.
-3. **Resolução de Turno e Atualização de Estado:**
-   - Revelação pública das jogadas.
-   - Aplicação de custos de energia ou ganho de recarga.
-   - Verificação de estado de sobrecarga (`> 40` pontos) com cálculo de dobro via `sll`.
-   - Comparação de ações (Ataque vs Defesa vs Recarga).
-   - Dedução de dano na energia e avaliação das condições de vitória (`<= 0`).
+1. `main` lê o modo, configura a semente quando há CPU e inicializa os dois chassis em `salva_array`.
+2. `loop_rodada` verifica se os robôs ainda têm energia positiva, mostra o estado e armazena as duas ações. No modo local, linhas em branco deslocam a primeira jogada no terminal. A opção `0` no menu de ações encerra a partida por desistência.
+3. `resolver_turno` aplica custos ou recargas, verifica a Sobrecarga e resolve ataques e defesas. A Sobrecarga é calculada sobre a energia ajustada. Acima de 40, `sll` dobra o dano emitido e o multiplicador de dano sofrido passa a 2. A defesa bloqueia todo o dano. Na volta para `loop_rodada`, `verificar_vencedor` anuncia vitória ou empate se houver energia igual ou inferior a zero.
 
----
+## Estruturas de dados
 
-## 3. Estruturas de Dados
-Os dados são armazenados na seção `.data` de forma estruturada:
-- **Vetores de Atributos de Chassis:**
-  Cada chassi é armazenado como um vetor contíguo de 4 inteiros (words de 32 bits):
-  - Índice `0` (offset 0): `Custo_Ataque`
-  - Índice `1` (offset 4): `Dano_Ataque`
-  - Índice `2` (offset 8): `Custo_Defesa`
-  - Índice `3` (offset 12): `Recarga_Energia`
-  - Instâncias: `chassi_1`, `chassi_2`, `chassi_3`, `chassi_4`.
-- **Tabela de Ponteiros:**
-  - `tabela_chassis`: Vetor com 4 words contendo os endereços base dos chassis cadastrados, permitindo indexação dinâmica via deslocamento binário (`sll $t0, $a0, 2`).
-- **Buffers de Estado dos Jogadores:**
-  - `p1_atributos` e `p2_atributos`: Vetores de 4 words que recebem uma cópia dos atributos do chassi selecionado para cada jogador.
-  - `p1_energia` e `p2_energia`: Words de 32 bits que mantêm o estado dinâmico dos pontos de energia.
-  - `p1_acao` e `p2_acao`: Words que guardam temporariamente a intenção do jogador na rodada.
+Em `.data`, `chassi_j1` e `chassi_j2` reservam 24 bytes cada. O código usa `lw` para ler e `sw` para modificar as palavras de 32 bits.
 
----
+| Deslocamento | Campo | Deslocamento | Campo |
+| ---: | --- | ---: | --- |
+| 0 | ID do participante | 12 | Custo da defesa |
+| 4 | Custo do ataque | 16 | Ganho da recarga |
+| 8 | Dano base | 20 | Energia atual |
 
-## 4. Procedimentos e Boas Práticas
-O programa foi projetado respeitando a convenção de registradores MIPS e preservação de contexto via pilha (`$sp`):
+`p1_acao` e `p2_acao` guardam as escolhas da rodada. `modo_jogo` e `semente_rng` guardam a configuração. `entrada` é um buffer de 64 bytes para a leitura de uma linha. `tabela_chassi` contém o texto do menu. Os perfis numéricos são definidos nos rótulos `chassi1` a `chassi4`.
 
-| Procedimento              | Responsabilidade                                                       | Parâmetros ($a0-$a3)                                      | Retorno ($v0-$v1)                 | Preservação na Pilha ($sp)    |
-| :------------------------ | :--------------------------------------------------------------------- | :-------------------------------------------------------- | :-------------------------------- | :---------------------------- |
-| `main`                    | Coordena a máquina de estados global e término.                        | Nenhum                                                    | Nenhum                            | Raiz de execução              |
-| `obter_chassi_valido`     | Apresenta opções, lê inteiro e valida range `[1..4]`.                  | Nenhum                                                    | `$v0`: Índice zero-based `(0..3)` | Preserva `$ra`                |
-| `carregar_perfil_chassi`  | Copia os 4 words do chassi selecionado ao buffer de destino.           | `$a0`: Índice `(0..3)`<br>`$a1`: Endereço base de destino | Nenhum                            | Utiliza `$t0-$t3` temporários |
-| `obter_acao_valida`       | Apresenta prompt específico e valida range `[0..3]`.                   | `$a0`: Endereço da string do prompt                       | `$v0`: Ação válida                | Preserva `$ra`, `$s0`         |
-| `ocultar_terminal`        | Emite quebras de linha para ocultação visual no terminal.              | Nenhum                                                    | Nenhum                            | Procedimento folha            |
-| `exibir_status_jogadores` | Imprime energia e flag de sobrecarga dos competidores.                 | Nenhum                                                    | Nenhum                            | Preserva `$ra`                |
-| `resolver_turno`          | Revela ações, deduz custos, calcula sobrecarga (`sll`) e aplica danos. | Nenhum                                                    | Atualiza dados na memória         | Preserva `$ra`, `$s0` a `$s5` |
-| `imprimir_nome_acao`      | Traduz código numérico (1, 2, 3) para texto legível.                   | `$a0`: Código da ação                                     | Nenhum                            | Procedimento folha            |
+## Procedimentos em `src/main.asm`
 
----
+| Procedimento | Responsabilidade e convenção |
+| --- | --- |
+| `configurar_modo` | Valida `1` ou `2`, grava o modo e o devolve em `$v0`. |
+| `configurar_semente` | Valida a semente e inicializa o gerador. Com `-1`, usa o relógio. |
+| `ler_inteiro` | Lê uma linha com `syscall 8`, converte o inteiro e devolve o valor em `$v0` e o indicador de sucesso em `$v1`. |
+| `obter_acao_valida` | Repete o menu até receber uma ação de `0` a `3` e retorna o código em `$v0`. |
+| `imprimir` | Recebe o endereço do chassi em `$a0`, mostra os campos e preserva `$s0` na pilha. |
+| `ocultar_terminal` | Emite 25 quebras de linha. |
+| `resolver_turno` | Lê as ações e atualiza as energias em memória. Preserva `$ra` e `$s0` a `$s5` na pilha. |
 
-## 5. Localização dos Requisitos Técnicos no Código
+`configurar_modo`, `configurar_semente` e `obter_acao_valida` salvam `$ra` antes de chamar `ler_inteiro`. Os laços de validação repetem a leitura no mesmo quadro da pilha. `jr $ra` devolve o controle ao chamador.
 
-| Requisito do Projeto                                        | Atendimento no Código                                                                                                                                                                           | Localização em `src/main.asm`                                             |
-| :---------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------ |
-| **Executar no MARS**                                        | Syscalls padrão (1: print_int, 4: print_str, 5: read_int, 10: exit).                                                                                                                            | Ao longo de todo o arquivo                                                |
-| **Entradas e Saídas interativas**                           | Leitura de chassi e ações numéricas; mensagens detalhadas de combate.                                                                                                                           | `obter_chassi_valido`, `obter_acao_valida`, `exibir_status_jogadores`     |
-| **Decisões e Repetições com função real**                   | Loops de validação de dados e loop contínuo do jogo (`loop_duelo`); desvios condicionais para resolução de ações (`beq`, `blez`, `bgt`).                                                        | `loop_duelo`, `repete_leitura_chassi`, `resolver_turno`                   |
-| **Vetor ou Estrutura de dados**                             | Vetores de palavras com atributos dos robôs e tabela de ponteiros indexada via deslocamento.                                                                                                    | Seção `.data` (`chassi_1` a `chassi_4`, `p1_atributos`, `tabela_chassis`) |
-| **Pelo menos 3 procedimentos com responsabilidades claras** | Possui 7 procedimentos modulares (`obter_chassi_valido`, `carregar_perfil_chassi`, `obter_acao_valida`, `ocultar_terminal`, `exibir_status_jogadores`, `resolver_turno`, `imprimir_nome_acao`). | Seção `.text`                                                             |
-| **Parâmetros, retornos e preservação de registradores**     | Passagem de parâmetros em `$a0-$a1`, retornos em `$v0`, preservação de `$s0-$s5` e `$ra`.                                                                                                       | Convenção estrita em todos os `jal`                                       |
-| **Emprego justificado da pilha ($sp)**                      | Salvamento e restauração de contexto em chamadas aninhadas para evitar sobrescrita de registradores.                                                                                            | Prólogos e epílogos com manipulação explícita de `$sp`                    |
-| **Tratamento de entradas inválidas e encerramento limpo**   | Rejeição de valores fora do intervalo permitido com re-solicitação; suporte à opção `0` para desistência/saída limpa.                                                                           | `erro_chassi`, `erro_acao`, `encerra_desistencia`                         |
-| **Mínimo de 100 linhas úteis de instruções MIPS**           | Mais de 130 instruções úteis de máquina implementadas diretamente na lógica principal.                                                                                                          | Totalidade do `.text`                                                     |
+## Localização dos requisitos técnicos
 
----
+| Requisito | Onde verificar |
+| --- | --- |
+| Execução no MARS e interação | `main`, `ler_inteiro`, `imprimir` e instruções no [README](../README.md). |
+| Decisões, repetições e estado | `loop_rodada`, laços de validação, `resolver_turno` e `verificar_vencedor`. |
+| Estrutura de dados | `chassi_j1`, `chassi_j2`, inicialização em `salva_array` e atualização em `resolver_turno`. |
+| Parâmetros, retornos e pilha | Argumento em `imprimir`, retorno em `ler_inteiro` e preservação nos prólogos e epílogos. |
+| Entrada inválida e encerramento | `ler_inteiro` verifica formato, sinal e limite de 32 bits. Os menus verificam a faixa de cada opção. `fim_partida` e `encerrar_jogo` usam `syscall 10`. |
 
-## 6. Contribuição dos Integrantes
-- 
+O arquivo tem **461 linhas de instrução em `.text`**. A contagem considera uma instrução de origem por linha, incluindo pseudoinstruções, e descarta linhas em branco, comentários, rótulos isolados, diretivas e dados. Um recorte funcional de **103 linhas** inclui 54 do cálculo do turno, 42 da conversão em `ler_inteiro` após a leitura e 7 da inicialização dos campos em `salva_array`. O recorte do turno exclui chamadas de saída, saltos de contingência para ações inválidas e a preparação do dano zero para quem não atacou.
 
----
+## Contribuições, feedback e fontes
 
-## 7. Síntese do Feedback Recebido
-*(Espaço reservado para registro de observações e recomendações feitas pelo professor ou monitores durante as etapas de validação intermediária).*
-- **Ajuste de Mecânica:** Inclusão da opção de saída limpa (código `0`) para garantir o encerramento gracioso a qualquer instante.
-- **Usabilidade no Terminal:** Implementação de rolagem por linhas em branco no MARS para mitigar visão espia durante a escolha das jogadas secretas.
+| Integrante | Contribuição registrada |
+| --- | --- |
+| Arthur Romano da Luz | Esqueleto MIPS, motor de combate, Sobrecarga e condições de vitória ou empate (`72c61c2`, `d09b717`). |
+| Felipe Gabriel de Santana | Armazenamento e impressão dos chassis (`441e0e1`). |
+| João Victor Assaoka Ribeiro | Proposta revisada, versão de referência em C, modo CPU, semente, ocultação de jogadas, testes e registro de IA (`045134a`, `67d4a2a`, `0f1bf31`, `ad7472c`, `0b3a13d`, `dd66ac1`). |
+| Luís Felipe Salgado Mitidieri | Revisão do código e implementação do tratamento de entradas de texto nos menus, com apoio do Codex. |
+| Paulo Felipe Crot Ramos | Contribuição a confirmar com o integrante. |
+
+O registro do grupo aponta dois ajustes feitos durante o desenvolvimento. A opção `0` passou a permitir a desistência no menu de ações. A rolagem por linhas em branco passou a ocultar a primeira jogada na área visível do terminal.
+
+O produto adapta a ideia de duelo de robôs do enunciado do CRIATHON MIPS. [O relatório de IA](uso-ia.md) descreve o uso do simulador de referência em C e o apoio recebido. A origem da imagem `assets/capa.png` está pendente de confirmação pelo grupo.

@@ -6,7 +6,7 @@
 ## 📖 Descrição do Produto
 <img src="assets/capa.png" align="center" width="100%">
 
-Inspirado na proposta de "Duelo de robôs por turnos", AOCalipse é um jogo tático de combate em turnos simultâneos para dois jogadores desenvolvido em assembly MIPS. Expandindo a ideia original cada competidor personaliza seu chassi com atributos distintos e gerencia seus níveis de energia. Além disso, o projeto introduz um sistema arriscado de Sobrecarga, no qual ultrapassar determinados limites de energia duplica tanto o dano causado quanto o recebido, trazendo profundidade estratégica e explorando mais instruções de baixo nível da arquitetura RISC.
+Inspirado na proposta de "Duelo de robôs por turnos" do enunciado do CRIATHON MIPS, AOCalipse é um jogo tático em Assembly MIPS para dois jogadores locais ou um jogador contra o computador. Cada competidor usa um chassi com atributos próprios e começa com 40 pontos de energia. A energia funciona como bateria e vida. Se estiver acima de 40 após o custo ou a recarga da rodada, ativa a Sobrecarga, que duplica o dano causado e o dano sofrido. Vence quem deixar o adversário sem energia. Se os dois terminarem a rodada com zero ou menos, dá empate.
 
 ---
 
@@ -23,14 +23,38 @@ Inspirado na proposta de "Duelo de robôs por turnos", AOCalipse é um jogo tát
 ---
 
 ## 🛠️ Instruções de Execução
-Pendente
+
+É necessário ter Java e o MARS 4.5. O arquivo principal é `src/main.asm`. [Download oficial do MARS 4.5](https://github.com/dpetersanderson/MARS/releases/tag/v.4.5.1)
+
+### Pela interface do MARS
+
+1. Abra `src/main.asm` em **File → Open**.
+2. Em **Settings**, mantenha **Permit extended (pseudo) instructions and formats** ativado e **Delayed branching** desativado.
+3. Escolha **Run → Assemble** e depois **Run → Go**.
+4. Digite uma opção em algarismos por linha na aba **Run I/O**.
+
+### Pelo terminal
+
+Na raiz do repositório, execute o comando abaixo e ajuste o caminho do `.jar` conforme sua instalação.
+
+```bash
+java -jar "$HOME/Downloads/Mars4_5.jar" nc sm src/main.asm
+```
+
+Para uma partida rápida, digite `1`, `1`, `3`, `1`, `2`, `0`, um número por linha. O modo local começa com Equilibrado e Tanque, o escudo do Tanque bloqueia o ataque na primeira rodada e o Jogador 1 desiste na rodada seguinte. Mais sequências estão em [Testes reproduzíveis](docs/testes.md).
 
 ---
 
 ## 🎮 Comandos de Interação
 
-### 1. Seleção de Chassi (Início do jogo)
-Cada jogador escolhe seu chassi digitando um número de `1` a `4`:
+### 1. Modo de jogo
+
+- `1` — Dois jogadores no mesmo computador.
+- `2` — Um jogador contra o computador. Use uma semente inteira positiva, como `42`, para repetir os sorteios, ou `-1` para usar o relógio do sistema. A CPU sorteia o próprio chassi e uma ação por rodada.
+
+### 2. Seleção de chassi
+
+Cada jogador humano escolhe seu chassi digitando um número de `1` a `4`.
 
 | Opção | Chassi              | Custo Ataque | Dano Ataque | Custo Defesa | Recarga |
 | :---: | :------------------ | :----------: | :---------: | :----------: | :-----: |
@@ -39,23 +63,28 @@ Cada jogador escolhe seu chassi digitando um número de `1` a `4`:
 |  `3`  | **Tanque**          |      3       |      5      |      1       |   10    |
 |  `4`  | **Reator Instável** |      5       |      9      |      3       |   16    |
 
-### 2. Rodadas de Ação
-A cada turno, o jogador ativo digita a sua ação secreta:
-- `1`: **Atacar** — Consome `Custo_Ataque` de energia e causa `Dano_Ataque` ao oponente.
-- `2`: **Defender** — Consome `Custo_Defesa` de energia e anula completamente qualquer dano recebido no turno.
-- `3`: **Recarregar** — Sem custo; recupera `Recarga_Energia` pontos de energia.
-- `0`: **Encerrar/Desistir** — Permite abortar a partida a qualquer momento de forma limpa.
+### 3. Rodadas de ação
 
-### 3. Mecânica Especial: Sobrecarga (Overcharge)
-- Se a energia do robô ultrapassar **40 pontos**, ele entra em estado de **Sobrecarga**.
-- **Efeito:** Causa o dobro de dano em ataques e também recebe o dobro de dano de ataques sofridos.
-- **Implementação em MIPS:** O cálculo do dobro é executado via shift binário para a esquerda (`sll $reg, $reg, 1`).
+A cada turno, o jogador ativo digita a sua ação secreta.
+
+- `1` — **Atacar.** Consome o custo de ataque e aplica dano ao oponente se ele estiver sem escudo.
+- `2` — **Defender.** Consome o custo de defesa e bloqueia todo o dano de ataque recebido na rodada.
+- `3` — **Recarregar.** Recupera a quantidade de energia definida pelo chassi.
+- `0` — **Desistir.** Encerra a partida no menu de ações e dá a vitória ao adversário.
+
+Se você digitar texto, deixar a linha vazia ou escolher um valor inválido, o menu pede outra entrada.
+
+### 4. Sobrecarga
+
+Depois de aplicar os custos ou recargas da rodada, o robô com **mais de 40 pontos** de energia entra em Sobrecarga. O `sll` dobra o dano que ele causa, e um multiplicador dobra o dano que ele sofre. Se os dois estiverem em Sobrecarga, um ataque sem bloqueio causa quatro vezes o dano base.
 
 ---
 
 ## ⚠️ Limitações Conhecidas
-- Por rodar no terminal Run I/O do MARS, a ocultação de jogada secreta depende da emissão de caracteres de quebra de linha (`\n`), podendo ser rolada manualmente para cima caso o jogador quebre a regra de jogo limpo (fair play).
-- O simulador não suporta threads reais; a simultaneidade é simulada por leitura sequencial das ações em buffer seguida do cálculo atômico de resolução da rodada.
+
+- No modo local, o terminal imprime linhas em branco para ocultar a última jogada. Ainda é possível recuperá-la rolando o histórico para cima.
+- O programa coleta as duas ações em sequência e aplica seus efeitos na mesma rodada.
+- A CPU sorteia as ações disponíveis com a mesma probabilidade.
 
 ---
 
@@ -68,11 +97,14 @@ A cada turno, o jogador ativo digita a sua ação secreta:
 ```plaintext
 Projeto-AOC/
 ├── README.md               # Apresentação geral, guia de execução e informações
-├── Prompt.md               # Especificação e briefing original do trabalho
+├── assets/
+│   └── capa.png            # Imagem de apresentação
 ├── src/
-│   └── main.asm            # Arquivo MIPS principal com o loop de jogo e procedimentos
+│   ├── main.asm            # Implementação principal para o MARS
+│   └── main.c              # Implementação de referência em C
 └── docs/
     ├── ficha-tecnica.md    # Estruturas de dados, procedimentos e mapeamento de requisitos
-    ├── testes.md           # 3 Casos de teste reproduzíveis detalhados
+    ├── proposta-ideia.md   # Proposta e escopo do trabalho
+    ├── testes.md           # Casos de teste reproduzíveis
     └── uso-ia.md           # Registro de ferramentas, finalidades e verificações
 ```

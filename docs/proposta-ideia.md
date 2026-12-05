@@ -26,7 +26,7 @@
   4. **Rodadas de Ação:** 
      - No modo 2 jogadores: o Jogador 1 insere sua ação em segredo, a tela rola para ocultar a jogada e o Jogador 2 insere a sua ação.
      - No modo contra CPU: o jogador insere sua ação e o computador sorteia sua jogada imediatamente via `syscall 42`.
-  5. **Resolução de Turno:** O programa revela ambas as ações simultaneamente, calcula custos de energia, anulação por defesa e amplificação de dano via **Sobrecarga**, informando o novo estado dos combatentes.
+  5. **Resolução de turno.** Após receber as duas escolhas, o programa aplica custos e recargas, calcula a **Sobrecarga** e resolve os ataques e bloqueios. O jogo mostra os efeitos do combate e apresenta as energias atualizadas na rodada seguinte.
 
 ---
 
@@ -41,34 +41,22 @@
   - Geração de jogadas da CPU via `syscall 42` (random range).
   - Consulta aos vetores de atributos na seção `.data`.
   - Cálculo de custos de energia e acúmulo de recarga.
-  - Teste de Sobrecarga: se energia `> 40`, duplica dano emitido e dano recebido via shift lógico à esquerda (`sll $reg, $reg, 1`).
+  - Teste de Sobrecarga após custos e recargas. Se a energia for maior que `40`, `sll` dobra o dano causado e um multiplicador de 2 dobra o dano sofrido.
   - Verificação de escudo/bloqueio defensivo (dano zerado se ação do defensor for `2`).
   - Atualização do estado e verificação de fim de jogo (`energia <= 0`).
 - **Saídas:**
   - Menu inicial de seleção de modo e configuração da semente.
   - Painéis informativos com o estado da energia de cada jogador.
-  - Alerta de `[SOBRECARGA ATIVA!]`.
-  - Notificações de ação (`ATACAR`, `DEFENDER`, `RECARREGAR`), dano aplicado ou bloqueado.
+  - Alerta de Sobrecarga, mensagens de dano e bloqueio.
   - Mensagem de vitória ou empate.
-- **Exemplo de Uso:**
-  ```text
-  [MODO DE JOGO] 1 - 2 Jogadores | 2 - Contra o Computador: 2
-  [SEMENTE RNG] Digite um inteiro positivo (ou -1 para tempo real): -1
-  [JOGADOR 1] Selecione seu chassi: 1 (Equilibrado)
-  [COMPUTADOR] Chassi sorteado: 4 (Reator Instavel)
-  [RODADA 1]
-  P1 escolhe: 1 (Atacar)
-  CPU escolhe: 3 (Recarregar)
-  -> Revelacao: P1 atacou causando 8 de dano. CPU recarregou +16 de energia.
-  -> Status P1: 36 de energia | Status CPU: 48 de energia [SOBRECARGA ATIVA!]
-  ```
+- **Exemplo de uso.** A sequência `2`, `42`, `1`, `1`, `0` ativa o modo CPU, fixa a semente em 42, escolhe o Equilibrado, ataca na primeira rodada e desiste na segunda. Com essa semente, a CPU sorteia o Tanque e ataca na primeira rodada. O jogador causa 8 de dano e recebe 5, começando a segunda rodada com 31 de energia.
 
 ---
 
 ## 4. Como os Requisitos de MIPS Serão Incorporados
-1. **Estruturas de Dados:** Vetores de 4 inteiros (words de 32 bits) para representar os atributos dos chassis e matriz de ponteiros indexada via deslocamento (`sll`).
-2. **Procedimentos Modulares:** Divisão em procedimentos dedicados (`obter_modo_jogo`, `configurar_semente`, `obter_chassi_valido`, `obter_acao_valida`, `obter_acao_cpu`, `resolver_turno`, `exibir_status_jogadores`).
-3. **Pilha e Convenção de Registradores:** Uso rigoroso da pilha (`$sp`) para salvar e restaurar `$ra` e registradores `$s0-$s5` em sub-rotinas não-folha.
+1. **Estruturas de dados.** Dois vetores de seis palavras guardam o identificador, os quatro atributos do chassi e a energia atual. O código acessa os campos por deslocamento em bytes.
+2. **Procedimentos modulares.** A configuração, a leitura validada de entradas, a exibição e a resolução do turno têm rotinas dedicadas. A [ficha técnica](ficha-tecnica.md) lista os procedimentos e suas responsabilidades.
+3. **Pilha e convenção de registradores.** As rotinas de entrada que chamam `ler_inteiro` guardam `$ra` na pilha. `imprimir` preserva `$s0`, e `resolver_turno` preserva `$ra` e `$s0` a `$s5`.
 4. **Chamadas de Sistema (Syscalls) Avançadas:**
    - `syscall 40` (`set seed`) para inicializar o gerador RNG.
    - `syscall 42` (`random int range`) para geração de decisões e seleções da CPU de forma eficiente.
@@ -86,3 +74,14 @@
   - 3 ações de combate por rodada + opção de saída limpa.
   - Tratamento de entradas inválidas.
   - Relatório de status e detecção de vitória/empate.
+
+### Divisão de tarefas registrada
+
+O histórico do projeto registra as seguintes frentes de implementação.
+
+- Arthur Romano da Luz iniciou o Assembly e implementou o motor de combate e as condições de vitória ou empate.
+- Felipe Gabriel de Santana implementou o armazenamento e a impressão dos chassis.
+- João Victor Assaoka Ribeiro trabalhou na proposta, no protótipo em C, nos modos de jogo, na semente, na ocultação das jogadas e na documentação dos testes.
+- Luís Felipe Salgado Mitidieri revisou o código e trabalhou no tratamento de entradas de texto nos menus, com apoio do Codex.
+
+A divisão planejada no início e a frente de Paulo Felipe Crot Ramos dependem de confirmação do grupo.
