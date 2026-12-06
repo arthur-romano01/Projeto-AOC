@@ -2,7 +2,7 @@
 # PROJETO: Duelo de Robos (MIPS Assembly)
 # DISCIPLINA: Arquitetura e Organizacao de Computadores - UNIFESP 2026.2
 # ARQUIVO: src/main.asm
-# DESCRICAO: Jogo de combate em turnos simultaneos para 2 jogadores.
+# DESCRICAO: Jogo de combate em turnos simultaneos, local ou contra a CPU.
 #            Cada jogador escolhe um chassi (vetor de atributos).
 #            A cada rodada, escolhem acoes secretas (Ataque, Defesa, Recarga).
 #            Implementa mecanica de Sobrecarga (dobro de dano via 'sll').
@@ -77,6 +77,7 @@ msg_empate: .asciiz "\n========================================\n>>> EMPATE TECN
 msg_vitoria_p1: .asciiz "\n========================================\n>>> VITORIA DO JOGADOR 1! Parabens! <<<\n"
 msg_vitoria_p2: .asciiz "\n========================================\n>>> VITORIA DO JOGADOR 2! Parabens! <<<\n"
 msg_vitoria_cpu: .asciiz "\n========================================\n>>> VITORIA DO COMPUTADOR! <<<\n"
+entrada: .space 64
 
 .text
 .globl main
@@ -86,15 +87,11 @@ main:
 jal configurar_modo
 
 # 2. Se for contra Computador (modo 2), configura a semente RNG
-lw $t0, modo_jogo
-bne $t0, 2, pular_semente
+bne $v0, 2, pular_semente
 jal configurar_semente
 
 pular_semente:
-#inicia ambos os jogadores com energia = 40
-li $t5, 40
-
-li $t7, 1 #auxiliar para verificar qual jogador esta selecionado chassi
+li $s2, 1 #identificador do jogador que esta escolhendo o chassi
 seleciona_chassi:
 li $v0, 4
 la $a0, tabela_chassi
@@ -106,17 +103,17 @@ syscall
 
 
 ler_chassi:
-li $t0, 0
-
-li $v0, 5
-syscall
+jal ler_inteiro
+beqz $v1, chassi_invalido
 move $t0, $v0
 
+selecionar_perfil:
 beq $t0, 1, chassi1
 beq $t0, 2, chassi2
 beq $t0, 3, chassi3
 beq $t0, 4, chassi4
 
+chassi_invalido:
 li $v0, 4
 la $a0, msg_chassi_invalido
 syscall
@@ -155,30 +152,31 @@ li $t4, 16
 
 salvar_chassi:
 la $s0, chassi_j1
-beq $t7, 1, salva_array
+beq $s2, 1, salva_array
 la $s0, chassi_j2
 
 #salva info do chassi com endereco $s0
 salva_array:
-sw $t7, 0($s0) #Id jogador
+sw $s2, 0($s0) #Id jogador
 sw $t1, 4($s0) #custo ataque
 sw $t2, 8($s0) #dano
 sw $t3, 12($s0) #custo defesa
 sw $t4, 16($s0) #recarga
+li $t5, 40
 sw $t5, 20($s0) #energia
 
-beq $t7, 2, partida #se anbos ja foram salvos incia partida
+beq $s2, 2, partida #inicia a partida quando os dois chassis ja foram salvos
 
 # Se for modo CPU, o computador sorteia o chassi
 lw $t9, modo_jogo
 beq $t9, 2, cpu_escolhe_chassi
 
-addi $t7, $t7, 1 #incrementa para continuar loop
+li $s2, 2
 jal ocultar_terminal
 j seleciona_chassi #volta ao inicio do loop
 
 cpu_escolhe_chassi:
-li $t7, 2
+li $s2, 2
 li $v0, 42         # random int range
 li $a0, 0          # gerador 0
 li $a1, 4          # limite 4 -> sorteia 0..3
@@ -195,21 +193,17 @@ li $v0, 11
 li $a0, 10
 syscall
 
-beq $t0, 1, chassi1
-beq $t0, 2, chassi2
-beq $t0, 3, chassi3
-beq $t0, 4, chassi4
+j selecionar_perfil
 
 partida:
 li $v0, 4
 la $a0, inicio_partida
 syscall
 
-li $t0, 0
+li $s1, 0 #contador de rodadas, preservado pelos procedimentos
 
 loop_rodada:
 #verifica se algum robo foi destruido antes de iniciar uma nova rodada
-#$t0 guarda o contador de rodadas, por isso nao e utilizado aqui
 la $t8, chassi_j1
 lw $t1, 20($t8) #$t1 = energia do jogador 1
 la $t8, chassi_j2
@@ -218,7 +212,7 @@ lw $t2, 20($t8) #$t2 = energia do jogador 2
 blez $t1, verificar_vencedor #energia P1 <= 0 -> fim de jogo
 blez $t2, verificar_vencedor #energia P2 <= 0 -> fim de jogo
 
-addi $t0, $t0, 1
+addi $s1, $s1, 1
 
 li $v0, 4
 la $a0, aux_separador2
@@ -229,7 +223,7 @@ la $a0, aux_rodada
 syscall
 
 li $v0, 1
-move $a0, $t0
+move $a0, $s1
 syscall
 
 li $v0, 4
@@ -246,55 +240,12 @@ Jogador_1:
 la $a0, chassi_j1
 jal imprimir
 
-li $v0, 4
-la $a0, leitura_jogador
-syscall
-
-li $v0, 4
-la $a0, menu_acao
-syscall
-
-ler_jogada1:
-li $v0, 5
-syscall
-move $t5, $v0
-
-beq $t5, 1, atacar
-beq $t5, 2, defender
-beq $t5, 3, recarregar
-beq $t5, 0, desistencia_p1
-
-li $v0, 4
-la $a0, msg_acao_invalida
-syscall
-li $v0, 4
-la $a0, menu_acao
-syscall
-j ler_jogada1
-
-atacar:
-li $t5, 1
-sw $t5, p1_acao
-j fim_jogada1
-
-defender:
-li $t5, 2
-sw $t5, p1_acao
-j fim_jogada1
-
-recarregar:
-li $t5, 3
-sw $t5, p1_acao
-j fim_jogada1
-
-fim_jogada1:
-sw $t5, p1_acao #salva a acao valida do jogador 1 na memoria
+jal obter_acao_valida
+beqz $v0, desistencia_p1
+sw $v0, p1_acao
 lw $t9, modo_jogo
-bne $t9, 1, pular_ocultar_p1
+beq $t9, 2, Jogador_2
 jal ocultar_terminal
-pular_ocultar_p1:
-j Jogador_2 #Depois que o jogador 1 finalizar sua vez, passa a vez para o jogador 2
-
 
 Jogador_2:
 #imprime info do jogador 2
@@ -304,31 +255,10 @@ jal imprimir
 lw $t9, modo_jogo
 beq $t9, 2, cpu_jogada
 
-li $v0, 4
-la $a0, leitura_jogador
-syscall
-
-li $v0, 4
-la $a0, menu_acao
-syscall
-
-ler_jogada2:
-li $v0, 5
-syscall
+jal obter_acao_valida
+beqz $v0, desistencia_p2
 move $t6, $v0
-
-beq $t6, 1, atacar_2
-beq $t6, 2, defender_2
-beq $t6, 3, recarregar_2
-beq $t6, 0, desistencia_p2
-
-li $v0, 4
-la $a0, msg_acao_invalida
-syscall
-li $v0, 4
-la $a0, menu_acao
-syscall
-j ler_jogada2
+j fim_jogada2
 
 cpu_jogada:
 li $v0, 42         # random int range
@@ -340,25 +270,6 @@ addi $t6, $a0, 1   # mapeia para 1..3
 li $v0, 4
 la $a0, msg_cpu_jogada
 syscall
-
-sw $t6, p2_acao
-j fim_jogada2
-
-atacar_2:
-li $t6, 1
-sw $t6, p2_acao
-j fim_jogada2
-
-defender_2:
-li $t6, 2
-sw $t6, p2_acao
-j fim_jogada2
-
-recarregar_2:
-li $t6, 3
-sw $t6, p2_acao
-j fim_jogada2
-
 
 fim_jogada2:
 sw $t6, p2_acao #salva a acao valida do jogador 2 na memoria
@@ -452,7 +363,7 @@ syscall
 #   $s2 = multiplicador sofrido P1   $s3 = multiplicador sofrido P2
 #   $s4 = endereco chassi_j1         $s5 = endereco chassi_j2
 #   $t1 = p1_acao, $t2 = p2_acao, $t3/$t4 = temporarios
-# Obs: $t0 (contador de rodadas) NAO e alterado.
+# O contador de rodadas do chamador em $s1 e restaurado no epilogo.
 # ==============================================================================
 resolver_turno:
 #---------------- Prologo: salva $ra e $s0-$s5 na pilha ----------------
@@ -729,27 +640,32 @@ jr $ra
 
 # ==============================================================================
 # PROCEDIMENTO: configurar_modo
-# Descricao: Le e valida o modo de jogo (1 - 2 Jogadores, 2 - CPU).
+# Retorno: $v0 = modo de jogo (1 - 2 Jogadores, 2 - CPU), tambem salvo em memoria.
 # ==============================================================================
 configurar_modo:
+addiu $sp, $sp, -8
+sw $ra, 4($sp)
+
+ler_modo:
 li $v0, 4
 la $a0, menu_modo
 syscall
 
-li $v0, 5
-syscall
-move $t0, $v0
+jal ler_inteiro
+beqz $v1, modo_invalido
+beq $v0, 1, modo_valido
+beq $v0, 2, modo_valido
 
-beq $t0, 1, modo_valido
-beq $t0, 2, modo_valido
-
+modo_invalido:
 li $v0, 4
 la $a0, msg_modo_invalido
 syscall
-j configurar_modo
+j ler_modo
 
 modo_valido:
-sw $t0, modo_jogo
+sw $v0, modo_jogo
+lw $ra, 4($sp)
+addiu $sp, $sp, 8
 jr $ra
 
 # ==============================================================================
@@ -757,36 +673,145 @@ jr $ra
 # Descricao: Configura semente RNG (syscall 40) direta ou via timestamp (syscall 30).
 # ==============================================================================
 configurar_semente:
+addiu $sp, $sp, -8
+sw $ra, 4($sp)
+
+ler_semente:
 li $v0, 4
 la $a0, msg_semente
 syscall
 
-li $v0, 5
-syscall
-move $t0, $v0
+jal ler_inteiro
+beqz $v1, semente_invalida
+beq $v0, -1, semente_tempo
+bgtz $v0, semente_fixa
 
-beq $t0, -1, semente_tempo
-bgtz $t0, semente_fixa
-
+semente_invalida:
 li $v0, 4
 la $a0, msg_semente_invalida
 syscall
-j configurar_semente
+j ler_semente
 
 semente_tempo:
 li $v0, 30         # syscall time (retorna timestamp em $a0)
 syscall
-move $a1, $a0      # move para $a1
-li $a0, 0          # id do gerador
-li $v0, 40         # set seed
-syscall
-sw $a1, semente_rng
-jr $ra
+move $a1, $a0
+j aplicar_semente
 
 semente_fixa:
-move $a1, $t0      # semente fixa em $a1
+move $a1, $v0
+
+aplicar_semente:
 li $a0, 0          # id do gerador
 li $v0, 40         # set seed
 syscall
 sw $a1, semente_rng
+lw $ra, 4($sp)
+addiu $sp, $sp, 8
+jr $ra
+
+# ==============================================================================
+# PROCEDIMENTO: obter_acao_valida
+# Retorno: $v0 = acao de 0 a 3. O chamador trata a desistencia (0).
+# ==============================================================================
+obter_acao_valida:
+addiu $sp, $sp, -8
+sw $ra, 4($sp)
+
+li $v0, 4
+la $a0, leitura_jogador
+syscall
+
+ler_acao:
+li $v0, 4
+la $a0, menu_acao
+syscall
+jal ler_inteiro
+beqz $v1, acao_invalida
+bltz $v0, acao_invalida
+ble $v0, 3, acao_valida
+
+acao_invalida:
+li $v0, 4
+la $a0, msg_acao_invalida
+syscall
+j ler_acao
+
+acao_valida:
+lw $ra, 4($sp)
+addiu $sp, $sp, 8
+jr $ra
+
+# ==============================================================================
+# PROCEDIMENTO: ler_inteiro
+# Le uma linha para aceitar inteiros decimais com sinal e tratar entradas invalidas.
+# Retorno: $v0 = valor de 32 bits com sinal, $v1 = 1 se valido ou 0 se invalido.
+# ==============================================================================
+ler_inteiro:
+li $v0, 8
+la $a0, entrada
+li $a1, 64
+syscall
+move $t0, $a0          # cursor no buffer
+move $v0, $zero
+move $v1, $zero
+
+ler_espacos_iniciais:
+lbu $t1, 0($t0)
+beq $t1, 32, ler_avancar_espaco_inicial
+bne $t1, 9, ler_sinal
+ler_avancar_espaco_inicial:
+addiu $t0, $t0, 1
+j ler_espacos_iniciais
+
+ler_sinal:
+li $t2, 0             # sinal negativo
+li $t4, 7             # ultimo digito permitido se o prefixo for 214748364
+beq $t1, 43, ler_avancar_sinal
+bne $t1, 45, ler_primeiro_digito
+li $t2, 1
+li $t4, 8             # -2147483648 e representavel
+ler_avancar_sinal:
+addiu $t0, $t0, 1
+lbu $t1, 0($t0)
+
+ler_primeiro_digito:
+blt $t1, 48, ler_inteiro_fim
+bgt $t1, 57, ler_inteiro_fim
+li $t5, 214748364
+li $t6, 0             # magnitude acumulada
+li $t7, 10
+
+ler_digitos:
+addiu $t3, $t1, -48
+# Valida o limite antes de multiplicar a magnitude por 10 e somar o digito.
+bgtu $t6, $t5, ler_inteiro_fim
+bne $t6, $t5, ler_acumular_digito
+bgt $t3, $t4, ler_inteiro_fim
+
+ler_acumular_digito:
+mul $t6, $t6, $t7
+addu $t6, $t6, $t3
+addiu $t0, $t0, 1
+lbu $t1, 0($t0)
+blt $t1, 48, ler_espacos_finais
+ble $t1, 57, ler_digitos
+
+ler_espacos_finais:
+# O MARS acrescenta '\n' a uma linha completa que cabe no buffer.
+beq $t1, 10, ler_inteiro_valido
+beq $t1, 32, ler_avancar_espaco_final
+bne $t1, 9, ler_inteiro_fim
+ler_avancar_espaco_final:
+addiu $t0, $t0, 1
+lbu $t1, 0($t0)
+j ler_espacos_finais
+
+ler_inteiro_valido:
+move $v0, $t6
+beqz $t2, ler_confirmar_inteiro
+subu $v0, $zero, $v0
+ler_confirmar_inteiro:
+li $v1, 1
+ler_inteiro_fim:
 jr $ra

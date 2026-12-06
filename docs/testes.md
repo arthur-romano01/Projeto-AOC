@@ -5,17 +5,22 @@ Este documento descreve os 3 casos de testes reproduziveis do projeto **AOCalips
 2. **Uso Normal (Duelo Tatico, Deducoes de Custos e Bloqueio por Escudo)**
 3. **Situacao Limite (Mecanica de Sobrecarga, Dano Duplicado via `sll` e Fim por Bateria Zerada)**
 
+Execute `src/main.asm` no MARS 4.5 com *Delayed branching* desativado, conforme o [README](../README.md). Digite uma entrada por linha. Os resultados observados abaixo foram conferidos pela execução do MARS 4.5 no terminal.
+
 ---
 
 ## Caso de Teste 1: Entrada Invalida e Desistencia Limpa
 
 ### 1. Objetivo do Teste
-Verificar se o programa valida as entradas do usuario em todas as etapas (modo de jogo, selecao de chassis e menu de combate), rejeitando valores fora do intervalo com mensagens de erro claras sem quebrar o fluxo, e confirmando se a opcao `0` encerra a execucao graciosamente com codigo de saida limpo (`syscall 10`).
+Verificar se o jogo pede outra entrada após receber texto, linha vazia, inteiro fora do limite de 32 bits ou opção inexistente. Também verifica se `0` no menu de ações encerra a execução com `syscall 10`.
 
 ### 2. Entradas Fornecidas
-A sequencia exata de inteiros inserida na entrada padrao (stdin / caixa de Input):
+A linha vazia após `nove` corresponde a pressionar Enter sem digitar texto.
 
 ```text
+nove
+
+2147483648
 9
 1
 0
@@ -26,7 +31,9 @@ A sequencia exata de inteiros inserida na entrada padrao (stdin / caixa de Input
 0
 ```
 
-*Detalhamento das entradas:*
+*Detalhamento das entradas*
+
+- `nove`, linha vazia e `2147483648` são entradas inválidas no menu de modo.
 - `9`: Modo de jogo invalido (esperado: rejeitar).
 - `1`: Modo de jogo valido (2 Jogadores / PvP).
 - `0`: Chassi invalido para o Jogador 1 (esperado: rejeitar).
@@ -37,7 +44,7 @@ A sequencia exata de inteiros inserida na entrada padrao (stdin / caixa de Input
 - `0`: Acao valida para desistir / sair da partida.
 
 ### 3. Resultado Esperado
-- O sistema rejeita o `9` e exibe `[ERRO] Opcao invalida! Digite 1 ou 2.`
+- O sistema rejeita `nove`, a linha vazia, `2147483648` e `9`. Em cada tentativa, exibe `[ERRO] Opcao invalida! Digite 1 ou 2.` e pede o modo novamente.
 - O sistema aceita o `1` e solicita o chassi do Jogador 1.
 - O sistema rejeita o `0` e o `5`, exibindo `[ERRO] Opcao invalida! Digite um valor entre 1 e 4.` para cada tentativa incorreta.
 - O sistema aceita o `1` para o P1 e o `2` para o P2.
@@ -45,10 +52,10 @@ A sequencia exata de inteiros inserida na entrada padrao (stdin / caixa de Input
 - Ao receber `0`, o sistema exibe `[JOGADOR 1] Desistiu da partida!`, declara a vitoria do Jogador 2 e encerra a execucao com `syscall 10`.
 
 ### 4. Resultado Observado
-O programa executou exatamente conforme o esperado tanto no simulador MARS quanto no SPIM/SPIN. As entradas fora da faixa permitida foram capturadas e re-solicitadas, enquanto a desistencia finalizou o programa sem erros de execucao.
+O MARS mostrou quatro erros no menu de modo, dois na seleção do primeiro chassi e um no menu de ações. Após a última entrada, imprimiu `[JOGADOR 1] Desistiu da partida!`, anunciou a vitória do Jogador 2 e exibiu `Fim da partida.`.
 
 ### 5. Justificativa Tecnica
-A resiliencia a entradas invalidas e garantida por loops de validacao com instrucoes de desvio condicional (`beq`, `bgtz`) e saltos incondicionais (`j`). Quando o valor lido via `syscall 5` nao atende aos predicados esperados, o fluxo desvia para a impressao da mensagem de erro e retorna ao rotulo de leitura sem alterar as variaveis de estado. A opcao `0` desvia diretamente para a rotina de desistencia que aciona a `syscall 10`.
+`ler_inteiro` usa `syscall 8` para obter a linha antes de convertê-la. Ele devolve `$v1 = 0` se faltar um dígito, houver texto ou a magnitude ultrapassar o limite do inteiro com sinal. O número `9` é convertido com sucesso, mas as comparações do menu rejeitam seu valor. Em todos esses casos, o laço volta ao prompt. A opção `0` é um valor válido no menu de ações e desvia para `desistencia_p1`.
 
 ---
 
@@ -96,16 +103,14 @@ A simultaneidade do turno e resolvida de forma atomica pela sub-rotina `resolver
 Ambos os combatentes tiveram apenas seus custos de acao deduzidos, sem nenhuma reducao de vida decorrente do ataque adversario, comprovando a eficacia total do escudo.
 
 ### 5. Justificativa Tecnica
-A rotina `resolver_turno` processa as acoes em tres etapas estritas:
-1. Subtrai os custos fixos da energia base (`offset 20` de cada vetor).
-2. Na etapa de dano, testa se o defensor escolheu a acao `2` (`beq $reg, 2, rt_bloqueio`). Em caso positivo, o calculo de dano e ignorado e a mensagem de bloqueio e impressa, preservando integralmente os pontos de bateria do defensor.
+`resolver_turno` desconta o custo da energia no deslocamento `20` do vetor e depois avalia a Sobrecarga. Na etapa de dano, `beq $t2, 2, rt_bloqueio_p2` detecta o escudo do Jogador 2. O desvio evita a subtração do dano e mantém a energia que restou após pagar o custo da defesa. Para o escudo do Jogador 1, a rotina faz a verificação equivalente em `rt_ataque_p2`.
 
 ---
 
 ## Caso de Teste 3: Situacao Limite (Sobrecarga, Dano Dobrado via `sll` e Morte)
 
 ### 1. Objetivo do Teste
-Verificar a situacao limite em que robos ultrapassam o teto de 40 pontos de energia via acao de Recarga (`3`), disparando o alerta de **Sobrecarga**, aplicando a duplicacao de dano emitido obrigatoriamente com shift binario (`sll $reg, $reg, 1`) e duplicacao de vulnerabilidade sofrida (multiplicador 2), culminando na eliminacao por energia `<= 0` e declaracao automatica de vitoria.
+Verificar a situação limite em que os robôs ultrapassam o limiar de 40 pontos de energia com a recarga (`3`), entram em Sobrecarga e sofrem dano suficiente para que um termine a rodada com energia `<= 0`.
 
 ### 2. Entradas Fornecidas
 ```text
@@ -124,15 +129,12 @@ Verificar a situacao limite em que robos ultrapassam o teto de 40 pontos de ener
 - `2`: P2 escolhe Canhoneiro (Custo Atk: 6, Dano: 14, Recarga: 8).
 - **Rodada 1 (Disparo da Sobrecarga):**
   - P1 escolhe `3` (Recarregar): 40 + 16 = **56 pts** (> 40 -> Sobrecarga ativa!).
-    - Dano emitido dobra de 9 para 18 via `sll`.
-    - Vulnerabilidade dobra (multiplicador sofrido = 2x).
   - P2 escolhe `3` (Recarregar): 40 + 8 = **48 pts** (> 40 -> Sobrecarga ativa!).
-    - Dano emitido dobra de 14 para 28 via `sll`.
-    - Vulnerabilidade dobra (multiplicador sofrido = 2x).
+  - Os dois recebem o alerta de Sobrecarga. Como ambos recarregam, o dano emitido é zero.
 - **Rodada 2 (Combate Devastador):**
-  - P1 escolhe `1` (Atacar): gasta 5 de energia (56 - 5 = 51 pts). Causa 18 * 2 (vulnerabilidade P2) = **36 de dano** em P2!
+  - P1 gasta 5 de energia e fica com 51. O `sll` dobra o dano base de 9 para 18. Com a vulnerabilidade de P2, causa **36 de dano**.
     - Energia P2: 48 - 6 (custo ataque) = 42. Com 36 de dano, vai para **6 pts**.
-  - P2 escolhe `1` (Atacar): gasta 6 de energia (48 - 6 = 42 pts). Causa 28 * 2 (vulnerabilidade P1) = **56 de dano** em P1!
+  - P2 gasta 6 de energia e fica com 42. O `sll` dobra o dano base de 14 para 28. Com a vulnerabilidade de P1, causa **56 de dano**.
     - Energia P1: 51 - 56 = **-5 pts** (atinge `<= 0`).
 - **Verificacao de Fim de Jogo:**
   - P1 foi destruido (energia <= 0). Fim automatico de partida.
@@ -146,4 +148,18 @@ Verificar a situacao limite em que robos ultrapassam o teto de 40 pontos de ener
 O programa ativou as mensagens de sobrecarga na Rodada 1. Na Rodada 2, ambos causaram o dano massivo duplicado. Ao iniciar a verificacao da rodada seguinte, a condicao `blez $t1, verificar_vencedor` disparou imediatamente, declarando a vitoria do Jogador 2 sem solicitar novas jogadas.
 
 ### 5. Justificativa Tecnica
-A instrucao `sll $s0, $s0, 1` realiza o deslocamento logico de 1 bit para a esquerda, correspondendo a uma multiplicacao eficiente por 2 no hardware RISC sem sobrecarregar a ALU com ciclos de multiplicador. A saida da partida e coordenada pela instrucao `blez` (*Branch on Less than or Equal to Zero*) posicionada estrategicamente no inicio de `loop_rodada`, garantindo que um robo com energia esgotada nao possa agir em turnos subsequentes.
+`resolver_turno` carrega o dano base apenas para quem atacou. Depois, usa `sll` para dobrar o dano emitido pelos robôs em Sobrecarga e `mul` para aplicar o multiplicador de dano sofrido de cada alvo. No início de `loop_rodada`, `blez` detecta energia esgotada e desvia para `verificar_vencedor`.
+
+## Verificação complementar da CPU com semente fixa
+
+Execute duas partidas com a mesma sequência, um número por linha.
+
+```text
+2
+42
+1
+1
+0
+```
+
+O modo CPU usa `42` como semente. P1 escolhe o Equilibrado, ataca na primeira rodada e desiste na segunda. Nas duas execuções, o MARS sorteou o chassi `3` (Tanque), a CPU atacou na primeira rodada, os golpes causaram `8` e `5` de dano e a saída foi idêntica. `configurar_semente` inicializa o gerador `0` com `syscall 40`, e os dois sorteios usam esse gerador com `syscall 42`.
