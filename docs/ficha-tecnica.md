@@ -52,9 +52,9 @@ O arquivo tem **461 linhas de instrução em `.text`**. A contagem considera uma
 | --- | --- |
 | Arthur Romano da Luz | Esqueleto MIPS, motor de combate, Sobrecarga e condições de vitória ou empate (`72c61c2`, `d09b717`). |
 | Felipe Gabriel de Santana | Armazenamento e impressão dos chassis (`441e0e1`). |
-| João Victor Assaoka Ribeiro | Proposta revisada, versão de referência em C, modo CPU, semente, ocultação de jogadas, testes e registro de IA (`045134a`, `67d4a2a`, `0f1bf31`, `ad7472c`, `0b3a13d`, `dd66ac1`). |
-| Luís Felipe Salgado Mitidieri | Revisão do código e implementação do tratamento de entradas de texto nos menus, com apoio do Codex. |
-| Paulo Felipe Crot Ramos | Contribuição a confirmar com o integrante. |
+| João Victor Assaoka Ribeiro | Proposta revisada, versão de referência em C, modo CPU, semente, ocultação de jogadas, testes, registro de IA e consolidação do README (`045134a`, `67d4a2a`, `0f1bf31`, `ad7472c`, `0b3a13d`, `dd66ac1`). |
+| Luís Felipe Salgado Mitidieri | Revisão do código e implementação do tratamento de entradas de texto nos menus, com apoio do Codex (`5955a4c`). |
+| Paulo Felipe Crot Ramos | Gravação do vídeo de demonstração (`Demonstração.mp4`). |
 
 O registro do grupo aponta dois ajustes feitos durante o desenvolvimento. A opção `0` passou a permitir a desistência no menu de ações. A rolagem por linhas em branco passou a ocultar a primeira jogada na área visível do terminal.
 
